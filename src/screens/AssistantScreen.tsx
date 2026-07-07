@@ -4,6 +4,26 @@ import { UserProfile, Message, Mission, Conversation, QuizQuestion, ADVISORY_STY
 import { getDomainConfig } from "../utils/domainConfig";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { PathBlocks, PathAction } from "../components/PathBlocks";
+import { Compass } from "lucide-react";
+
+// TODO(teammate) — brainstormed follow-ups for this screen, not yet built:
+//  - HIGH PRIORITY, please verify with Sanjar: this is the main chat surface, so it's the first place
+//    to check for "a request is working wrong" client-side. In one message bubble we now stack up to
+//    FOUR different structured UI systems in sequence: MdContent (markdown prose + inline mission
+//    creation), SmartCard[] (m.cards), QuizCard (m.quizQuestions), and PathBlocks (m.blocks) — plus
+//    CaseCard (m.suggestedCase) and the raw hasInteractiveCard fallback. They were added in different
+//    sessions and never had a single visual pass together — confirm whether the "wrong" request is a
+//    genuine bug in one of these, or just visual noise from too many card systems stacking at once.
+//  - The "Plan a path" toolbar button (see input toolbar below) fires straight from raw textarea
+//    content with no confirmation step, and kicks off the full evaluator (4 parallel rubric LLM calls
+//    + a synthesis call) — consider a lighter-weight "are you sure?" given the cost per tap, especially
+//    since a free-tier user could hammer this button by accident.
+//  - No skeleton/placeholder while Path Engine blocks are loading — ThinkingIndicator only covers the
+//    plain-text response case, so a "Plan a path" tap looks identical to a normal chat send until the
+//    blocks pop in, with no visual cue that something bigger is being compiled.
+//  - clarifyMode, aiMode, and the Path Engine are three independent per-message toggles/paths that a
+//    user has to juggle without much explanation in-UI — worth a short first-time tooltip/walkthrough.
 
 interface AssistantScreenProps {
   profile: UserProfile;
@@ -27,6 +47,8 @@ interface AssistantScreenProps {
   aiMode: AiMode;
   setAiMode: (m: AiMode) => void;
   onBuildMission?: (opportunityId: string, title?: string) => void;
+  onProposePath?: (text: string) => void;
+  onPathAction?: PathAction;
 }
 
 // ─── AI strength modes (model selection) ──────────────────────────────────────
@@ -471,6 +493,8 @@ export function AssistantScreen({
   aiMode,
   setAiMode,
   onBuildMission,
+  onProposePath,
+  onPathAction,
 }: AssistantScreenProps) {
   const [showConvList, setShowConvList] = useState(false);
   const [showModeMenu, setShowModeMenu] = useState(false);
@@ -777,6 +801,11 @@ export function AssistantScreen({
                       />
                     </div>
 
+                    {/* Path Engine typed blocks (decision / path / warning / salvage / truth) */}
+                    {m.blocks && m.blocks.length > 0 && onPathAction && (
+                      <PathBlocks blocks={m.blocks} onAction={onPathAction} busy={isLoadingChat} />
+                    )}
+
                     {/* Structured resource / action cards */}
                     {m.cards && m.cards.length > 0 && (
                       <div className="grid grid-cols-1 gap-2 pt-1">
@@ -884,6 +913,16 @@ export function AssistantScreen({
               <span className="text-[10px] text-brand-text-muted truncate">
                 {clarifyMode ? "AI may ask 1 follow-up" : "Direct answers only"}
               </span>
+              {onProposePath && (
+                <button
+                  onClick={() => { const t = inputVal.trim(); if (t) { setInputVal(""); onProposePath(t); } }}
+                  disabled={!inputVal.trim() || isLoadingChat}
+                  title="Turn this problem into a step-by-step Path with milestones and a scam shield"
+                  className="ml-auto flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all border flex-shrink-0 bg-brand-accent/10 text-brand-accent border-brand-accent/30 hover:bg-brand-accent/20 disabled:opacity-40"
+                >
+                  <Compass className="w-3 h-3" /><span>Plan a path</span>
+                </button>
+              )}
             </div>
 
             {/* Input row */}

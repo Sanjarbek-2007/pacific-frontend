@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Home, MessageSquare, Compass, Search, User, Bell, Plus } from "lucide-react";
-import { Mission, UserProfile, SmartNotification, IntelligenceItem, Message, Conversation, AiMode } from "./types";
+import { Mission, UserProfile, SmartNotification, IntelligenceItem, Message, Conversation, AiMode, UIBlock, PathActionKind } from "./types";
 import { initialUserProfile, initialMissions, initialNotifications, initialIntelligence, blankGuestProfile } from "./data";
 import {
   fetchProfile, syncProfileCustom, updateProfileFields,
@@ -22,6 +22,24 @@ import { InviteScreen } from "./screens/InviteScreen";
 
 import { Sidebar } from "./components/Sidebar";
 
+// TODO(teammate) — brainstormed follow-ups for this file, not yet built:
+//  - HIGH PRIORITY, please verify with Sanjar: `missions` (this file's local Mission[] state,
+//    persisted to localStorage via data.ts) and the backend-persisted Path Engine (proposePath /
+//    runPathAction, fetched fresh from /api/path/*) are two entirely separate goal-tracking models
+//    with no shared id space and no sync between them. A Mission survives a logout/device-switch
+//    differently than a Path does (Mission = localStorage only; Path = server, tied to X-Session-ID).
+//    If "one request is working wrong," check whether the user's expectation was Mission behavior but
+//    they hit the Path flow (or vice versa) — the fix is likely a UX/naming decision, not a pure bug.
+//  - buildMissionFromOpportunity() (Mission, older flow) and proposePath()/runPathAction() (Path,
+//    newer flow) both exist as ways to turn a chat moment into a tracked plan. Worth deciding whether
+//    to keep both as intentionally different weight-classes (quick mission vs. full monitored path)
+//    and label them accordingly in the UI, or collapse them into one entry point.
+//  - runPathAction()'s error handling is one generic toast ("That action didn't go through...") for
+//    every action kind (compile/milestoneDone/milestoneFail/report/artifact*) — a failed "milestone
+//    fail" (which is itself a recovery action) gives the same vague message as a failed "mark done".
+//  - No retry/offline queue anywhere in the Path Engine calls — master prompt §5 design rules call for
+//    "offline-tolerant (queue answers, sync later)" given target-market connectivity; none of
+//    proposePath/runPathAction/buildMissionFromOpportunity queue on network failure today.
 export default function App() {
   const [sessionId] = useState<string>(() => {
     let id = localStorage.getItem("pacific_session_id");
@@ -611,6 +629,80 @@ export default function App() {
     } catch { showToast("Couldn't build the plan. Try again.", "warning"); }
   };
 
+  // ─── Path Engine (problem → confirmed path → monitored, re-plannable milestones) ──
+
+  const appendConvMessage = (msg: Message) => {
+    let convId = activeConvId;
+    if (!convId) {
+      convId = `conv_${Date.now()}`;
+      const newConv: Conversation = {
+        id: convId, title: msg.content?.slice(0, 50) || "Path",
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        messages: [msg],
+      };
+      setConversations(prev => [newConv, ...prev]);
+      setActiveConvId(convId);
+    } else {
+      setConversations(prev => prev.map(c => c.id === convId
+        ? { ...c, messages: [...c.messages, msg], updatedAt: new Date().toISOString() } : c));
+    }
+  };
+
+  const appendAssistantBlocks = (blocks: UIBlock[], text = "") => {
+    appendConvMessage({
+      id: `msg_${Date.now()}_blocks`,
+      role: "assistant",
+      content: text,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      blocks,
+    });
+  };
+
+  const pathHeaders = { "Content-Type": "application/json", "X-Session-ID": sessionId };
+
+  // Step 1: reformulate the problem → Decision Card (no path compiled until confirmed).
+  const proposePath = async (text: string) => {
+    if (!text?.trim() || isLoadingChat) return;
+    appendConvMessage({
+      id: `msg_${Date.now()}`, role: "user", content: text,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    });
+    setIsLoadingChat(true);
+    scrollToBottom();
+    try {
+      const res = await fetch("/api/path/propose", {
+        method: "POST", headers: pathHeaders, body: JSON.stringify({ statement: text }),
+      });
+      const data = await res.json();
+      if (data.blocks?.length) appendAssistantBlocks(data.blocks);
+      else showToast("Couldn't start a path for that. Try rephrasing the problem.", "warning");
+    } catch { showToast("Couldn't reach the path engine.", "warning"); }
+    finally { setIsLoadingChat(false); scrollToBottom(); }
+  };
+
+  // Steps 2+: confirm/compile, mark done, fail→salvage→recompile, report a scam.
+  const runPathAction = async (kind: PathActionKind, payload: Record<string, any>) => {
+    if (isLoadingChat) return;
+    setIsLoadingChat(true);
+    try {
+      let url = "";
+      let body: any = {};
+      if (kind === "compile") { url = "/api/path/compile"; body = { problemId: payload.problemId }; }
+      else if (kind === "milestoneDone") { url = `/api/path/milestone/${payload.milestoneId}/done`; }
+      else if (kind === "milestoneFail") { url = `/api/path/milestone/${payload.milestoneId}/fail`; body = { reason: payload.reason || "" }; }
+      else if (kind === "report") { url = "/api/path/report"; body = { opportunityId: payload.opportunityId, type: payload.type || "other" }; }
+      else if (kind === "artifactGenerate") { url = "/api/artifact/generate"; body = { type: payload.artifactType, context: payload.context || "", opportunityId: payload.opportunityId, pathId: payload.pathId }; }
+      else if (kind === "artifactSave") { url = `/api/artifact/${payload.artifactId}/save`; body = { content: payload.content }; }
+      else if (kind === "artifactRevise") { url = `/api/artifact/${payload.artifactId}/revise`; body = { instruction: payload.instruction }; }
+      const res = await fetch(url, { method: "POST", headers: pathHeaders, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (data.blocks?.length) appendAssistantBlocks(data.blocks);
+      if (kind === "milestoneFail") showToast("Path recovered — your progress was preserved.", "success");
+      if (kind === "artifactSave") showToast("Saved a new version.", "success");
+    } catch { showToast("That action didn't go through. Try again.", "warning"); }
+    finally { setIsLoadingChat(false); scrollToBottom(); }
+  };
+
   const handleFormulateBlueprint = async () => {
     if (!newMissionTitle.trim()) return;
     setIsGeneratingMission(true);
@@ -1056,6 +1148,8 @@ export default function App() {
                 aiMode={aiMode}
                 setAiMode={setAiMode}
                 onBuildMission={buildMissionFromOpportunity}
+                onProposePath={proposePath}
+                onPathAction={runPathAction}
               />
             </div>
           )}

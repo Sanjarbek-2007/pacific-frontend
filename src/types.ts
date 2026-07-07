@@ -1,5 +1,17 @@
 import { ReactNode } from "react";
 
+// TODO(teammate) — brainstormed follow-ups for this file, not yet built:
+//  - `Mission` (legacy, frontend-only) and `UIBlock`'s `PathViewBlock`/`PathMilestoneView` (new,
+//    backend-persisted) model the same underlying idea — a goal broken into trackable steps — with
+//    completely separate shapes and zero shared fields. See the matching TODO in App.tsx/
+//    AssistantScreen.tsx/PathBlocks.tsx for the bigger context; this is the type-level version of
+//    that same gap. A shared base interface (or a migration off Mission entirely) would remove a lot
+//    of duplicate rendering/state-sync logic across the app.
+//  - No i18n string typing anywhere — every block/card interface stores raw display strings (title,
+//    reasons[], text, etc.) rather than translation keys, so localization has to happen either at the
+//    server (pre-translated strings per block) or via a blanket client-side translation layer over
+//    free text — worth deciding which before uz/ru localization work starts.
+
 export interface QuizQuestion {
   id: string;
   question: string;
@@ -77,6 +89,129 @@ export interface ResponseCard {
   opportunityId?: string; // when set, the card can build a tailored mission plan
 }
 
+// ─── Path Engine typed UI blocks (backend §5 primitives) ──────────────────────
+export interface PathStepView {
+  id: string;
+  ord: number;
+  instruction: string;
+  status: string;
+  deadline?: string;
+  opportunity?: {
+    id: string; title: string; organization?: string; location?: string;
+    url?: string; applyUrl?: string; image?: string; deadline?: string;
+  };
+  trust?: { score: number; warn: boolean };
+}
+
+export interface FailureMode { mode: string; mitigation: string; salvage: string; }
+
+export interface WarningBlock {
+  type: "warning_card";
+  severity: "high" | "medium" | "low";
+  title: string;
+  reasons: string[];
+  opportunityId?: string;
+  trustScore?: number;
+  proceedAction?: string;
+  alternativeAction?: string;
+}
+
+export interface PathMilestoneView {
+  id: string;
+  ord: number;
+  title: string;
+  doneCondition: string;
+  verificationType?: string;
+  estDays?: number;
+  status: string; // locked | active | done | failed | skipped
+  dependsOn: number[];
+  carriedOver: boolean;
+  failureModes?: FailureMode[];
+  expanded: boolean;
+  steps: PathStepView[];
+  warning?: WarningBlock;
+}
+
+export interface RubricVerdict { name: string; recommendedDirection?: string; keyConcern?: string; }
+
+export interface DecisionBlock {
+  type: "decision_card";
+  problemId: string;
+  reformulated: string;
+  strategy?: string;
+  disagreement?: string;
+  rationaleLine?: string;
+  rubrics?: RubricVerdict[];
+  options: { title: string; action: string; pros?: string[]; cons?: string[] }[];
+  commitAction?: { label: string; problemId: string };
+}
+
+export interface ArtifactVersion { note?: string; createdAt?: string; content: string; }
+
+export interface ArtifactEditorBlock {
+  type: "artifact_editor";
+  artifactId: string;
+  artifactType: string;   // cv | letter | essay | answer
+  title?: string;
+  draft: string;
+  inlineEdit?: boolean;
+  versions: ArtifactVersion[];
+}
+
+export interface ProgressReflectionBlock {
+  type: "progress_reflection";
+  pathId: string;
+  moved: string[];
+  stalled: string[];
+  healthScore: number;
+  proposedAdjustment: string;
+}
+
+export interface PathViewBlock {
+  type: "path_view";
+  pathId: string;
+  problemId: string;
+  status: string;
+  rationale?: string;
+  reformulated?: string;
+  strategy?: string;
+  preserved?: string;
+  milestones: PathMilestoneView[];
+}
+
+export interface SalvageBlock {
+  type: "salvage_card";
+  acknowledgment: string;
+  gains: string[];
+  preserved: string;
+  nextStep?: string;
+}
+
+export interface TruthBlock {
+  type: "truth_card";
+  closedDirection: string;
+  blockingConstraint: string;
+  whatWouldChange: string;
+  alternatives: { title: string; fit: number }[];
+}
+
+export interface ChatTextBlock { type: "chat_text"; text: string; }
+
+export type UIBlock =
+  | WarningBlock
+  | DecisionBlock
+  | PathViewBlock
+  | SalvageBlock
+  | TruthBlock
+  | ArtifactEditorBlock
+  | ProgressReflectionBlock
+  | ChatTextBlock;
+
+/** Action a Path block can dispatch back to the engine. */
+export type PathActionKind =
+  | "compile" | "milestoneDone" | "milestoneFail" | "report"
+  | "artifactGenerate" | "artifactSave" | "artifactRevise";
+
 export type MessageRole = "user" | "assistant";
 
 export interface Conversation {
@@ -110,6 +245,8 @@ export interface Message {
   quizQuestions?: QuizQuestion[];
   imageUrl?: string;
   cards?: ResponseCard[];
+  blocks?: UIBlock[];      // Path Engine typed UI blocks (decision/path/warning/salvage/truth)
+  crisis?: boolean;        // crisis interceptor care response — render calmly, no actions
 }
 
 export interface IntelligenceItem {
