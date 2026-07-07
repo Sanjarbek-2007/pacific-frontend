@@ -197,6 +197,20 @@ export interface TruthBlock {
 
 export interface ChatTextBlock { type: "chat_text"; text: string; }
 
+export interface PathHistoryRow {
+  pathId: string;
+  status: string; // active | replanned | completed
+  compiledAt?: string;
+  supersedesPathId?: string;
+  milestonesDone: number;
+  milestonesTotal: number;
+}
+
+export interface PathHistoryBlock {
+  type: "path_history";
+  paths: PathHistoryRow[];
+}
+
 export type UIBlock =
   | WarningBlock
   | DecisionBlock
@@ -205,12 +219,14 @@ export type UIBlock =
   | TruthBlock
   | ArtifactEditorBlock
   | ProgressReflectionBlock
+  | PathHistoryBlock
   | ChatTextBlock;
 
 /** Action a Path block can dispatch back to the engine. */
 export type PathActionKind =
-  | "compile" | "milestoneDone" | "milestoneFail" | "report"
-  | "artifactGenerate" | "artifactSave" | "artifactRevise";
+  | "compile" | "milestoneDone" | "milestoneFail" | "milestoneSkip" | "report"
+  | "adjust" | "warningOverride" | "pathHistory"
+  | "artifactGenerate" | "artifactSave" | "artifactRevise" | "artifactDelete";
 
 export type MessageRole = "user" | "assistant";
 

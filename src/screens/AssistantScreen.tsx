@@ -913,12 +913,22 @@ export function AssistantScreen({
               <span className="text-[10px] text-brand-text-muted truncate">
                 {clarifyMode ? "AI may ask 1 follow-up" : "Direct answers only"}
               </span>
+              {onPathAction && (
+                <button
+                  onClick={() => onPathAction("pathHistory", {})}
+                  disabled={isLoadingChat}
+                  title="See every path you've compiled, past and present"
+                  className="ml-auto flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium text-brand-text-muted hover:text-brand-accent disabled:opacity-40"
+                >
+                  History
+                </button>
+              )}
               {onProposePath && (
                 <button
                   onClick={() => { const t = inputVal.trim(); if (t) { setInputVal(""); onProposePath(t); } }}
                   disabled={!inputVal.trim() || isLoadingChat}
                   title="Turn this problem into a step-by-step Path with milestones and a scam shield"
-                  className="ml-auto flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all border flex-shrink-0 bg-brand-accent/10 text-brand-accent border-brand-accent/30 hover:bg-brand-accent/20 disabled:opacity-40"
+                  className="flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all border flex-shrink-0 bg-brand-accent/10 text-brand-accent border-brand-accent/30 hover:bg-brand-accent/20 disabled:opacity-40"
                 >
                   <Compass className="w-3 h-3" /><span>Plan a path</span>
                 </button>

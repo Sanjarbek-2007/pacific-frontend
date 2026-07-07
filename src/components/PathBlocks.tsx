@@ -3,28 +3,26 @@ import {
   AlertTriangle, CheckCircle2, Circle, Lock, XCircle, ShieldAlert, Compass,
   ChevronDown, ChevronRight, Flag, LifeBuoy, ArrowRight, ExternalLink,
   FileText, Save, Sparkles, Scale, TrendingUp, ShieldCheck, HeartPulse, Activity,
+  SkipForward, Trash2, History, Pencil,
 } from "lucide-react";
 import {
   UIBlock, DecisionBlock, PathViewBlock, WarningBlock, SalvageBlock, TruthBlock,
   ChatTextBlock, PathMilestoneView, PathActionKind, ArtifactEditorBlock, ProgressReflectionBlock,
+  PathHistoryBlock,
 } from "../types";
 
-// TODO(teammate) — brainstormed follow-ups for this file, not yet built. This renders every card the
-// Path Engine produces, so it's the main place to look if a Path-related reply "shows wrong":
+// TODO(teammate) — brainstormed follow-ups for this file, still not built (decision-card adjust input,
+// warning-override logging, milestone skip, and artifact delete now ARE wired — see below):
 //  - HIGH PRIORITY, please verify with Sanjar: check whether Mission cards (SmartCard/QuizCard in
 //    AssistantScreen.tsx, driven by data.ts + old chat flow) and these Path Engine blocks are the two
 //    systems he means by "there was one request and it is working wrong" — they render side-by-side
-//    in the same chat with different visual language (rounded cards vs. the older SmartCard style)
-//    and currently have zero cross-links (a Mission never becomes a Path and vice versa).
+//    in the same chat with different visual language (rounded cards vs. the older SmartCard style).
+//    App.tsx now bridges a compiled Path into a Mission card so at least the Missions tab is unified —
+//    see App.tsx's TODO for what's still separate (the chat-message rendering itself).
 //  - No localization — every string here (labels, button text, "Draft a document") is English-only.
 //  - No loading/error state per block — e.g. clicking "Mark done" or "artifactGenerate" just disables
 //    buttons via the shared `busy` flag; a failed action gives no visible in-card feedback, only a
 //    toast from App.tsx that's easy to miss.
-//  - WarningCard's "proceedAction" button only sets local React state (`ack`) — it does NOT tell the
-//    backend the user overrode the warning. Master prompt §0.5 says overrides must be LOGGED; right
-//    now that override is invisible server-side. Needs a call to /api/path/report or a new endpoint.
-//  - MilestoneRow's "Didn't work" flow (the `reason` text input) has no character limit, no loading
-//    spinner distinct from the general `busy` flag, and no confirm-before-send — easy to fat-finger.
 export type PathAction = (kind: PathActionKind, payload: Record<string, any>) => void;
 
 interface Props {
@@ -45,6 +43,7 @@ export const PathBlocks: React.FC<Props> = ({ blocks, onAction, busy }) => (
         case "truth_card":    return <TruthCard key={i} block={b} />;
         case "artifact_editor": return <ArtifactEditor key={i} block={b} onAction={onAction} busy={busy} />;
         case "progress_reflection": return <ProgressReflection key={i} block={b} />;
+        case "path_history":  return <PathHistory key={i} block={b} />;
         case "chat_text":     return <p key={i} className="text-brand-text-primary whitespace-pre-wrap">{(b as ChatTextBlock).text}</p>;
         default:              return null;
       }
@@ -53,55 +52,75 @@ export const PathBlocks: React.FC<Props> = ({ blocks, onAction, busy }) => (
 );
 
 // ─── Decision Card (confirm the reformulated problem) ─────────────────────────
-const DecisionCard: React.FC<{ block: DecisionBlock; onAction: PathAction; busy?: boolean }> = ({ block, onAction, busy }) => (
-  <div className="rounded-2xl border border-brand-border bg-brand-card p-4 shadow-sm">
-    <div className="flex items-center gap-2 mb-2 text-brand-accent">
-      <Compass className="w-4 h-4" />
-      <span className="text-xs font-semibold uppercase tracking-wide">Is this your situation?</span>
-    </div>
-    <p className="text-brand-text-primary font-medium leading-snug">{block.reformulated}</p>
-    {block.strategy && (
-      <div className="mt-3">
-        <div className="text-[11px] font-semibold text-brand-text-muted uppercase">Strategy</div>
-        <p className="text-sm text-brand-text-secondary">{block.strategy}</p>
+const DecisionCard: React.FC<{ block: DecisionBlock; onAction: PathAction; busy?: boolean }> = ({ block, onAction, busy }) => {
+  const [adjusting, setAdjusting] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  return (
+    <div className="rounded-2xl border border-brand-border bg-brand-card p-4 shadow-sm">
+      <div className="flex items-center gap-2 mb-2 text-brand-accent">
+        <Compass className="w-4 h-4" />
+        <span className="text-xs font-semibold uppercase tracking-wide">Is this your situation?</span>
       </div>
-    )}
-    {block.disagreement && (
-      <div className="mt-3 rounded-xl bg-brand-subtle/60 p-3">
-        <div className="text-[11px] font-semibold text-brand-text-muted uppercase mb-1">The honest tradeoff</div>
-        <p className="text-sm text-brand-text-secondary">{block.disagreement}</p>
-      </div>
-    )}
-    {block.rubrics && block.rubrics.length > 0 && (
-      <details className="mt-3 group">
-        <summary className="cursor-pointer text-xs text-brand-text-muted hover:text-brand-text-secondary">
-          Weighed from 4 angles
-        </summary>
-        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {block.rubrics.map((r, i) => (
-            <div key={i} className="rounded-lg border border-brand-border/70 p-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-text-primary">
-                {RUBRIC_ICON[r.name] || <Activity className="w-3.5 h-3.5" />} {r.name}
-              </div>
-              {r.recommendedDirection && <p className="mt-0.5 text-[11px] text-brand-text-secondary">→ {r.recommendedDirection}</p>}
-              {r.keyConcern && <p className="mt-0.5 text-[11px] text-brand-text-muted">⚠ {r.keyConcern}</p>}
-            </div>
-          ))}
+      <p className="text-brand-text-primary font-medium leading-snug">{block.reformulated}</p>
+      {block.strategy && (
+        <div className="mt-3">
+          <div className="text-[11px] font-semibold text-brand-text-muted uppercase">Strategy</div>
+          <p className="text-sm text-brand-text-secondary">{block.strategy}</p>
         </div>
-      </details>
-    )}
-    <div className="mt-4 flex flex-wrap gap-2">
-      <button
-        disabled={busy}
-        onClick={() => onAction("compile", { problemId: block.commitAction?.problemId || block.problemId })}
-        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-accent text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 transition"
-      >
-        {block.commitAction?.label || "Build my path"} <ArrowRight className="w-4 h-4" />
-      </button>
-      <span className="text-xs text-brand-text-muted self-center">or keep chatting to adjust</span>
+      )}
+      {block.disagreement && (
+        <div className="mt-3 rounded-xl bg-brand-subtle/60 p-3">
+          <div className="text-[11px] font-semibold text-brand-text-muted uppercase mb-1">The honest tradeoff</div>
+          <p className="text-sm text-brand-text-secondary">{block.disagreement}</p>
+        </div>
+      )}
+      {block.rubrics && block.rubrics.length > 0 && (
+        <details className="mt-3 group">
+          <summary className="cursor-pointer text-xs text-brand-text-muted hover:text-brand-text-secondary">
+            Weighed from 4 angles
+          </summary>
+          <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {block.rubrics.map((r, i) => (
+              <div key={i} className="rounded-lg border border-brand-border/70 p-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-text-primary">
+                  {RUBRIC_ICON[r.name] || <Activity className="w-3.5 h-3.5" />} {r.name}
+                </div>
+                {r.recommendedDirection && <p className="mt-0.5 text-[11px] text-brand-text-secondary">→ {r.recommendedDirection}</p>}
+                {r.keyConcern && <p className="mt-0.5 text-[11px] text-brand-text-muted">⚠ {r.keyConcern}</p>}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button
+          disabled={busy}
+          onClick={() => onAction("compile", { problemId: block.commitAction?.problemId || block.problemId })}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-accent text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 transition"
+        >
+          {block.commitAction?.label || "Build my path"} <ArrowRight className="w-4 h-4" />
+        </button>
+        {!adjusting ? (
+          <button disabled={busy} onClick={() => setAdjusting(true)}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-brand-border text-brand-text-secondary text-xs font-semibold hover:border-brand-accent hover:text-brand-accent disabled:opacity-50">
+            <Pencil className="w-3.5 h-3.5" /> Not quite — let me adjust
+          </button>
+        ) : (
+          <div className="flex items-center gap-1.5 w-full mt-1">
+            <input value={feedback} onChange={e => setFeedback(e.target.value)}
+              placeholder="what's off? e.g. I actually have 2 kids, not 0"
+              className="flex-1 px-2.5 py-1.5 rounded-lg border border-brand-border bg-brand-bg text-xs text-brand-text-primary" />
+            <button disabled={busy || !feedback.trim()}
+              onClick={() => { onAction("adjust", { problemId: block.problemId, feedback }); setAdjusting(false); setFeedback(""); }}
+              className="px-3 py-1.5 rounded-lg bg-brand-accent text-white text-xs font-semibold disabled:opacity-40">
+              Re-propose
+            </button>
+          </div>
+        )}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 // ─── Path View (milestone DAG) ────────────────────────────────────────────────
 const PathView: React.FC<{ block: PathViewBlock; onAction: PathAction; busy?: boolean }> = ({ block, onAction, busy }) => {
@@ -232,6 +251,11 @@ const MilestoneRow: React.FC<{ m: PathMilestoneView; onAction: PathAction; busy?
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-success/15 text-brand-success text-xs font-semibold hover:bg-brand-success/25 disabled:opacity-50">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Mark done
               </button>
+              <button disabled={busy} onClick={() => onAction("milestoneSkip", { milestoneId: m.id, reason: "blocked externally" })}
+                title="Not your failure — e.g. office closed, program cancelled"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-subtle text-brand-text-secondary text-xs font-semibold hover:bg-brand-border disabled:opacity-50">
+                <SkipForward className="w-3.5 h-3.5" /> Skip (blocked)
+              </button>
               {!failing ? (
                 <button onClick={() => setFailing(true)}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-danger/10 text-brand-danger text-xs font-semibold hover:bg-brand-danger/20">
@@ -239,11 +263,16 @@ const MilestoneRow: React.FC<{ m: PathMilestoneView; onAction: PathAction; busy?
                 </button>
               ) : (
                 <div className="flex items-center gap-1.5">
-                  <input value={reason} onChange={e => setReason(e.target.value)} placeholder="what happened?"
+                  <input value={reason} onChange={e => setReason(e.target.value.slice(0, 200))} placeholder="what happened?"
+                    maxLength={200}
                     className="px-2 py-1.5 rounded-lg border border-brand-border bg-brand-bg text-xs text-brand-text-primary w-40" />
                   <button disabled={busy} onClick={() => onAction("milestoneFail", { milestoneId: m.id, reason })}
                     className="px-3 py-1.5 rounded-lg bg-brand-danger text-white text-xs font-semibold disabled:opacity-50">
                     Recover
+                  </button>
+                  <button disabled={busy} onClick={() => { setFailing(false); setReason(""); }}
+                    className="text-[11px] text-brand-text-muted hover:text-brand-text-secondary underline">
+                    cancel
                   </button>
                 </div>
               )}
@@ -280,7 +309,8 @@ const WarningCard: React.FC<{ block: WarningBlock; onAction: PathAction; compact
             </button>
           )}
           {block.proceedAction && (
-            <button onClick={() => setAck(true)}
+            <button
+              onClick={() => { setAck(true); if (block.opportunityId) onAction("warningOverride", { opportunityId: block.opportunityId }); }}
               className="px-3 py-1.5 rounded-lg border border-brand-danger/40 text-brand-danger text-xs font-semibold hover:bg-brand-danger/10">
               {ack ? "Risk acknowledged" : block.proceedAction}
             </button>
@@ -377,6 +407,11 @@ const ArtifactEditor: React.FC<{ block: ArtifactEditorBlock; onAction: PathActio
             <Sparkles className="w-3.5 h-3.5" /> Revise
           </button>
         </div>
+        <button disabled={busy} onClick={() => onAction("artifactDelete", { artifactId: block.artifactId })}
+          title="Delete this draft"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-brand-text-muted text-xs font-semibold hover:text-brand-danger hover:bg-brand-danger/10 disabled:opacity-40">
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
       </div>
       {block.versions && block.versions.length > 1 && (
         <details className="mt-2" open={showVersions} onToggle={e => setShowVersions((e.target as HTMLDetailsElement).open)}>
@@ -415,5 +450,32 @@ const ProgressReflection: React.FC<{ block: ProgressReflectionBlock }> = ({ bloc
     </div>
   );
 };
+
+// ─── Path History (timeline of every path a user has compiled) ────────────────
+const HISTORY_STATUS_LABEL: Record<string, string> = {
+  active: "Active", replanned: "Replanned", completed: "Completed",
+};
+
+const PathHistory: React.FC<{ block: PathHistoryBlock }> = ({ block }) => (
+  <div className="rounded-2xl border border-brand-border bg-brand-card p-4 shadow-sm">
+    <div className="flex items-center gap-2 mb-2 text-brand-accent">
+      <History className="w-4 h-4" />
+      <span className="text-xs font-semibold uppercase tracking-wide">Your path history</span>
+    </div>
+    <ul className="space-y-2">
+      {block.paths.map(p => (
+        <li key={p.pathId} className="flex items-center gap-2 text-sm">
+          <span className={`w-2 h-2 rounded-full ${p.status === "active" ? "bg-brand-accent" : p.status === "completed" ? "bg-brand-success" : "bg-brand-text-muted"}`} />
+          <span className="flex-1 text-brand-text-primary">
+            {HISTORY_STATUS_LABEL[p.status] || p.status}
+            {p.supersedesPathId && <span className="text-brand-text-muted"> · recompiled</span>}
+          </span>
+          <span className="text-xs text-brand-text-muted">{p.milestonesDone}/{p.milestonesTotal}</span>
+          {p.compiledAt && <span className="text-[11px] text-brand-text-muted">{new Date(p.compiledAt).toLocaleDateString()}</span>}
+        </li>
+      ))}
+    </ul>
+  </div>
+);
 
 export default PathBlocks;

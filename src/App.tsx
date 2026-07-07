@@ -22,21 +22,22 @@ import { InviteScreen } from "./screens/InviteScreen";
 
 import { Sidebar } from "./components/Sidebar";
 
-// TODO(teammate) — brainstormed follow-ups for this file, not yet built:
-//  - HIGH PRIORITY, please verify with Sanjar: `missions` (this file's local Mission[] state,
-//    persisted to localStorage via data.ts) and the backend-persisted Path Engine (proposePath /
-//    runPathAction, fetched fresh from /api/path/*) are two entirely separate goal-tracking models
-//    with no shared id space and no sync between them. A Mission survives a logout/device-switch
-//    differently than a Path does (Mission = localStorage only; Path = server, tied to X-Session-ID).
-//    If "one request is working wrong," check whether the user's expectation was Mission behavior but
-//    they hit the Path flow (or vice versa) — the fix is likely a UX/naming decision, not a pure bug.
-//  - buildMissionFromOpportunity() (Mission, older flow) and proposePath()/runPathAction() (Path,
-//    newer flow) both exist as ways to turn a chat moment into a tracked plan. Worth deciding whether
-//    to keep both as intentionally different weight-classes (quick mission vs. full monitored path)
-//    and label them accordingly in the UI, or collapse them into one entry point.
+// TODO(teammate) — brainstormed follow-ups for this file, still not built (upsertMissionFromPathView
+// now DOES mirror a compiled/updated Path into the Mission list, keyed by problemId — see
+// appendAssistantBlocks below — but this is a one-way MIRROR, not a real unification):
+//  - HIGH PRIORITY, please verify with Sanjar: a Path-derived Mission (id `path_<problemId>`) lives
+//    ONLY in localStorage like every other Mission — it does NOT survive logout/device-switch the way
+//    the real server-side Path does. Re-opening the app on another device shows the Path (via
+//    /api/path/active) but not a matching Mission card until the user revisits that chat message. If
+//    "one request is working wrong," this cross-device mismatch is a likely candidate.
+//  - buildMissionFromOpportunity() (Mission, older flow, still fully independent) and
+//    proposePath()/runPathAction() (Path, now mirrored into Mission) are still two different entry
+//    points into "turn a chat moment into a tracked plan" — worth deciding whether to keep both as
+//    intentionally different weight-classes (quick mission vs. full monitored path) and label them
+//    accordingly in the UI, or collapse them into one entry point.
 //  - runPathAction()'s error handling is one generic toast ("That action didn't go through...") for
-//    every action kind (compile/milestoneDone/milestoneFail/report/artifact*) — a failed "milestone
-//    fail" (which is itself a recovery action) gives the same vague message as a failed "mark done".
+//    every action kind — a failed "milestone fail" (itself a recovery action) gives the same vague
+//    message as a failed "mark done".
 //  - No retry/offline queue anywhere in the Path Engine calls — master prompt §5 design rules call for
 //    "offline-tolerant (queue answers, sync later)" given target-market connectivity; none of
 //    proposePath/runPathAction/buildMissionFromOpportunity queue on network failure today.
@@ -656,6 +657,58 @@ export default function App() {
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       blocks,
     });
+    // Bridge: whenever a path_view shows up (compile, done, skip, fail→recompile), keep the
+    // Missions tab in sync with it too — see the Mission/Path TODO above for why this exists
+    // rather than a deeper unification.
+    const pv = blocks.find((b): b is import("./types").PathViewBlock => b.type === "path_view");
+    if (pv) upsertMissionFromPathView(pv);
+  };
+
+  /** Mirror a compiled/updated Path into the (legacy, localStorage) Mission list, keyed by problemId
+   *  so a recompile (new pathId, same problemId) updates the same Mission instead of duplicating it. */
+  const upsertMissionFromPathView = (pv: import("./types").PathViewBlock) => {
+    const missionId = `path_${pv.problemId}`;
+    const milestones = pv.milestones.map(m => ({
+      id: m.id,
+      title: m.title,
+      tasks: m.steps.length
+        ? m.steps.map(s => ({ id: s.id, title: s.instruction, completed: s.status === "done" }))
+        : [{ id: `${m.id}_done`, title: m.doneCondition, completed: m.status === "done" }],
+    }));
+    const totalTasks = milestones.reduce((n, m) => n + m.tasks.length, 0);
+    const doneTasks = milestones.reduce((n, m) => n + m.tasks.filter(t => t.completed).length, 0);
+    const progress = totalTasks ? Math.round((100 * doneTasks) / totalTasks) : 0;
+
+    setMissions(prev => {
+      const idx = prev.findIndex(m => m.id === missionId);
+      const base: Mission = idx >= 0 ? prev[idx] : {
+        id: missionId,
+        title: (pv.reformulated || "Your path").slice(0, 60),
+        description: pv.reformulated || "",
+        domain: "work",
+        situationSummary: pv.reformulated || "",
+        duration: "",
+        progress: 0,
+        streakCount: 0,
+        category: "work",
+        milestones: [],
+        recommendations: [],
+      };
+      const updated: Mission = {
+        ...base,
+        title: (pv.reformulated || base.title).slice(0, 60),
+        description: pv.reformulated || base.description,
+        situationSummary: pv.reformulated || base.situationSummary,
+        progress,
+        milestones,
+        recommendations: pv.rationale ? [pv.rationale] : base.recommendations,
+      };
+      if (idx === -1) {
+        setProfile(p => ({ ...p, stats: { ...p.stats, activeMissions: p.stats.activeMissions + 1 } }));
+        return [updated, ...prev];
+      }
+      const copy = [...prev]; copy[idx] = updated; return copy;
+    });
   };
 
   const pathHeaders = { "Content-Type": "application/json", "X-Session-ID": sessionId };
@@ -680,24 +733,41 @@ export default function App() {
     finally { setIsLoadingChat(false); scrollToBottom(); }
   };
 
-  // Steps 2+: confirm/compile, mark done, fail→salvage→recompile, report a scam.
+  // Steps 2+: confirm/compile, mark done/skip, fail→salvage→recompile, adjust, report a scam, artifacts.
   const runPathAction = async (kind: PathActionKind, payload: Record<string, any>) => {
     if (isLoadingChat) return;
     setIsLoadingChat(true);
     try {
       let url = "";
+      let method = "POST";
       let body: any = {};
       if (kind === "compile") { url = "/api/path/compile"; body = { problemId: payload.problemId }; }
+      else if (kind === "adjust") { url = "/api/path/adjust"; body = { problemId: payload.problemId, feedback: payload.feedback || "" }; }
       else if (kind === "milestoneDone") { url = `/api/path/milestone/${payload.milestoneId}/done`; }
+      else if (kind === "milestoneSkip") { url = `/api/path/milestone/${payload.milestoneId}/skip`; body = { reason: payload.reason || "" }; }
       else if (kind === "milestoneFail") { url = `/api/path/milestone/${payload.milestoneId}/fail`; body = { reason: payload.reason || "" }; }
       else if (kind === "report") { url = "/api/path/report"; body = { opportunityId: payload.opportunityId, type: payload.type || "other" }; }
+      else if (kind === "warningOverride") { url = "/api/path/warning/override"; body = { opportunityId: payload.opportunityId }; }
+      else if (kind === "pathHistory") { url = "/api/path/history"; method = "GET"; }
       else if (kind === "artifactGenerate") { url = "/api/artifact/generate"; body = { type: payload.artifactType, context: payload.context || "", opportunityId: payload.opportunityId, pathId: payload.pathId }; }
       else if (kind === "artifactSave") { url = `/api/artifact/${payload.artifactId}/save`; body = { content: payload.content }; }
       else if (kind === "artifactRevise") { url = `/api/artifact/${payload.artifactId}/revise`; body = { instruction: payload.instruction }; }
-      const res = await fetch(url, { method: "POST", headers: pathHeaders, body: JSON.stringify(body) });
+      else if (kind === "artifactDelete") { url = `/api/artifact/${payload.artifactId}/delete`; }
+
+      const res = await fetch(url, {
+        method,
+        headers: pathHeaders,
+        body: method === "GET" ? undefined : JSON.stringify(body),
+      });
       const data = await res.json();
-      if (data.blocks?.length) appendAssistantBlocks(data.blocks);
+
+      if (kind === "artifactDelete") {
+        showToast(data.deleted ? "Draft deleted." : "Couldn't delete that draft.", data.deleted ? "success" : "warning");
+      } else if (data.blocks?.length) {
+        appendAssistantBlocks(data.blocks);
+      }
       if (kind === "milestoneFail") showToast("Path recovered — your progress was preserved.", "success");
+      if (kind === "milestoneSkip") showToast("Skipped — that's not on you.", "info");
       if (kind === "artifactSave") showToast("Saved a new version.", "success");
     } catch { showToast("That action didn't go through. Try again.", "warning"); }
     finally { setIsLoadingChat(false); scrollToBottom(); }
