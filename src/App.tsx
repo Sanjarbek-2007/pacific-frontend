@@ -51,6 +51,16 @@ export default function App() {
     return id;
   });
 
+  /** Headers for every session-based API call. Includes the real JWT when logged in, so the backend
+   *  resolves the actual authenticated account instead of a disposable guest — read fresh each call
+   *  (not memoized) since login/logout can change pacific_token mid-session. */
+  const sessionHeaders = (): Record<string, string> => {
+    const token = localStorage.getItem("pacific_token");
+    const h: Record<string, string> = { "Content-Type": "application/json", "X-Session-ID": sessionId };
+    if (token) h["Authorization"] = `Bearer ${token}`;
+    return h;
+  };
+
   const [profile, setProfile] = useState<UserProfile>(() => {
     const saved = localStorage.getItem("pacific_profile");
     return saved ? JSON.parse(saved) : initialUserProfile;
@@ -195,7 +205,7 @@ export default function App() {
     try {
       const response = await fetch("/api/suggestions", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Session-ID": sessionId },
+        headers: sessionHeaders(),
         body: JSON.stringify({
           interests: profile.interests,
           currentMissions: missions.map(m => m.title),
@@ -218,7 +228,7 @@ export default function App() {
     try {
       const response = await fetch("/api/intelligence/proactive", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Session-ID": sessionId },
+        headers: sessionHeaders(),
         body: JSON.stringify({
           userGoals: profile.goals,
           userInterests: profile.interests,
@@ -320,7 +330,7 @@ export default function App() {
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Session-ID": sessionId },
+        headers: sessionHeaders(),
         body: JSON.stringify({
           messages: contextMessages,
           userProfile: {
@@ -519,7 +529,7 @@ export default function App() {
     try {
       const response = await fetch("/api/mission/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Session-ID": sessionId },
+        headers: sessionHeaders(),
         body: JSON.stringify({ title, description: summary }),
       });
       if (!response.ok) return;
@@ -584,7 +594,7 @@ export default function App() {
       showToast("Building your plan…", "info");
       const response = await fetch("/api/mission/from-opportunity", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Session-ID": sessionId },
+        headers: sessionHeaders(),
         body: JSON.stringify({
           opportunityId,
           userProfile: {
@@ -711,7 +721,7 @@ export default function App() {
     });
   };
 
-  const pathHeaders = { "Content-Type": "application/json", "X-Session-ID": sessionId };
+  const pathHeaders = sessionHeaders();
 
   // Step 1: reformulate the problem → Decision Card (no path compiled until confirmed).
   const proposePath = async (text: string) => {
@@ -779,7 +789,7 @@ export default function App() {
     try {
       const response = await fetch("/api/mission/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Session-ID": sessionId },
+        headers: sessionHeaders(),
         body: JSON.stringify({ title: newMissionTitle, description: newMissionDesc }),
       });
       if (!response.ok) throw new Error("Failed to formulate system blueprint");
@@ -869,7 +879,7 @@ export default function App() {
     try {
       const response = await fetch("/api/intelligence/search", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Session-ID": sessionId },
+        headers: sessionHeaders(),
         body: JSON.stringify({ query: searchQuery, category: cat }),
       });
       if (!response.ok) throw new Error("Failed to search");
@@ -907,7 +917,7 @@ export default function App() {
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Session-ID": sessionId },
+        headers: sessionHeaders(),
         body: JSON.stringify({
           messages: [{ role: "user", content: spokenText }],
           userProfile: {
