@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { Loader2, Plus, ImageIcon, Send, X, MessageSquare, AlertCircle, Briefcase, BookOpen, Scale, Heart, DollarSign, Users, ChevronRight, ChevronDown, Sparkles } from "lucide-react";
+import { Loader2, Plus, ImageIcon, Send, X, MessageSquare, AlertCircle, Briefcase, BookOpen, Scale, Heart, DollarSign, Users, ChevronRight, ChevronDown, Sparkles, Zap, GraduationCap, BrainCircuit, type LucideIcon } from "lucide-react";
 import { UserProfile, Message, Mission, Conversation, QuizQuestion, ADVISORY_STYLES, AdvisoryStyle, ResponseCard, AiMode } from "../types";
 import { getDomainConfig } from "../utils/domainConfig";
 import ReactMarkdown from "react-markdown";
@@ -52,10 +52,10 @@ interface AssistantScreenProps {
 }
 
 // ─── AI strength modes (model selection) ──────────────────────────────────────
-const AI_MODES: { value: AiMode; label: string; desc: string; emoji: string; accent: string }[] = [
-  { value: "normal", label: "Normal", desc: "Fast everyday answers", emoji: "⚡", accent: "#10B981" },
-  { value: "expert", label: "Expert", desc: "Smarter reasoning (GPT-5)", emoji: "🎓", accent: "#6366F1" },
-  { value: "max",    label: "Max",    desc: "Deepest analysis (Claude, high effort)", emoji: "🧠", accent: "#A855F7" },
+const AI_MODES: { value: AiMode; label: string; desc: string; icon: LucideIcon; accent: string }[] = [
+  { value: "normal", label: "Normal", desc: "Fast everyday answers", icon: Zap, accent: "#10B981" },
+  { value: "expert", label: "Expert", desc: "Smarter reasoning (GPT-5)", icon: GraduationCap, accent: "#6366F1" },
+  { value: "max",    label: "Max",    desc: "Deepest analysis (Claude, high effort)", icon: BrainCircuit, accent: "#A855F7" },
 ];
 
 // ─── Interactive checkbox ─────────────────────────────────────────────────────
@@ -650,7 +650,7 @@ export function AssistantScreen({
               <MessageSquare className="w-4 h-4" />
             </button>
             <div>
-              <h3 className="text-h2">
+              <h3 className="text-body-strong">
                 {activeConvId ? (conversations.find(c => c.id === activeConvId)?.title || 'Pacific Advisor') : 'Pacific Advisor'}
               </h3>
               {activeMissionContext && (
@@ -676,6 +676,7 @@ export function AssistantScreen({
             <div className="flex items-center bg-brand-subtle border border-brand-border rounded-xl p-0.5" title="Choose how hard Pacific thinks">
               {AI_MODES.map(m => {
                 const active = aiMode === m.value;
+                const Icon = m.icon;
                 return (
                   <button
                     key={m.value}
@@ -686,7 +687,7 @@ export function AssistantScreen({
                     }`}
                     style={active ? { color: m.accent } : undefined}
                   >
-                    <span className="text-[12px] leading-none">{m.emoji}</span>
+                    <Icon className="w-3 h-3" strokeWidth={2.25} />
                     <span className="hidden sm:inline">{m.label}</span>
                   </button>
                 );
@@ -699,7 +700,7 @@ export function AssistantScreen({
                 onClick={() => setShowModeMenu(v => !v)}
                 className="flex items-center space-x-1.5 px-2.5 py-1.5 text-xs border border-brand-border bg-brand-card rounded-xl hover:border-brand-accent transition-all text-brand-text-primary"
               >
-                <span>{currentMode.emoji}</span>
+                <currentMode.icon className="w-3.5 h-3.5" strokeWidth={2.25} />
                 <span className="hidden sm:inline font-medium">{currentMode.label}</span>
                 <ChevronDown className="w-3 h-3 text-brand-text-muted" />
               </button>
@@ -711,6 +712,7 @@ export function AssistantScreen({
                   </div>
                   {ADVISORY_STYLES.map(mode => {
                     const isActive = profile.settings.style === mode.value;
+                    const Icon = mode.icon;
                     return (
                       <button
                         key={mode.value}
@@ -721,7 +723,7 @@ export function AssistantScreen({
                         }}
                         className={`w-full text-left px-3 py-2.5 flex items-start space-x-2.5 transition-colors ${isActive ? "bg-brand-accent/10" : "hover:bg-brand-subtle"}`}
                       >
-                        <span className="text-base flex-shrink-0 mt-0.5">{mode.emoji}</span>
+                        <Icon className={`w-4 h-4 flex-shrink-0 mt-0.5 ${isActive ? "text-brand-accent" : "text-brand-text-muted"}`} strokeWidth={2} />
                         <div className="min-w-0">
                           <p className={`text-[13px] font-semibold ${isActive ? "text-brand-accent" : "text-brand-text-primary"}`}>{mode.label}</p>
                           <p className="text-[11px] text-brand-text-muted leading-snug">{mode.desc}</p>

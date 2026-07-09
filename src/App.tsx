@@ -1103,46 +1103,52 @@ export default function App() {
 
       <div className="flex-1 flex w-full h-screen overflow-hidden justify-center lg:justify-start lg:bg-transparent">
         <div id="app-viewport-shell" className="w-full max-w-md sm:max-w-xl md:max-w-2xl lg:max-w-none bg-brand-card lg:bg-transparent sm:my-0 sm:border-x sm:border-brand-border lg:border-none sm:shadow-premium-lg lg:shadow-none h-screen flex flex-col relative overflow-hidden transition-colors duration-300">
-          <div className="lg:hidden h-8 bg-brand-bg border-b border-brand-border/45 flex items-center justify-between text-[11px] text-brand-text-secondary font-mono transition-colors duration-300 screen-pad">
-            <span>Pacific Central</span>
-            <span className="flex items-center space-x-2">
-              <span className="inline-block w-2 h-2 rounded-full bg-brand-success"></span>
-              <span>{new Date().toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'})}</span>
-            </span>
-          </div>
-
-          <header className="lg:hidden py-5 border-b border-brand-border flex items-center justify-between bg-white/80 dark:bg-brand-card/80 backdrop-blur-md sticky top-0 z-[40] transition-colors duration-300 screen-pad">
-            <div className="flex items-center space-x-2.5 cursor-pointer" onClick={() => setActiveTab("home")}>
-              <div className="w-8 h-8 rounded-lg bg-brand-accent flex items-center justify-center text-white text-lg transform hover:rotate-12 transition-all shadow-premium">
-                🧭
-              </div>
-              <div>
-                <h1 className="text-h2 leading-tight tracking-tight">Pacific</h1>
-              </div>
+          {/* Assistant has its own contextual header (conversation title + mode controls) —
+              the global Pacific brand bar would be pure duplication there, so hide it on that tab. */}
+          {activeTab !== "assistant" && (
+            <div className="lg:hidden h-8 bg-brand-bg border-b border-brand-border/45 flex items-center justify-between text-[11px] text-brand-text-secondary font-mono transition-colors duration-300 screen-pad">
+              <span>Pacific Central</span>
+              <span className="flex items-center space-x-2">
+                <span className="inline-block w-2 h-2 rounded-full bg-brand-success"></span>
+                <span>{new Date().toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'})}</span>
+              </span>
             </div>
+          )}
 
-            <div className="flex items-center space-x-3">
-              <button
-                onClick={startVoiceSession}
-                aria-label="Start Voice Session"
-                className="p-2.5 rounded-xl border border-brand-border bg-brand-bg hover:bg-brand-accent/5 hover:border-brand-accent/30 text-brand-text-primary transition-all shadow-premium focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 active:scale-[0.97]"
-              >
-                <User className="w-4 h-4 text-brand-accent" />
-              </button>
-              <button
-                onClick={() => setShowNotificationDrawer(!showNotificationDrawer)}
-                aria-label="Notifications"
-                className="p-2.5 rounded-xl border border-brand-border bg-brand-bg hover:bg-neutral-100 dark:hover:bg-brand-subtle transition-all shadow-premium relative focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 active:scale-[0.97]"
-              >
-                <Bell className="w-4 h-4 text-brand-text-primary" />
-                {unreadAlerts > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-brand-danger text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
-                    {unreadAlerts}
-                  </span>
-                )}
-              </button>
-            </div>
-          </header>
+          {activeTab !== "assistant" && (
+            <header className="lg:hidden py-5 border-b border-brand-border flex items-center justify-between bg-white/80 dark:bg-brand-card/80 backdrop-blur-md sticky top-0 z-[40] transition-colors duration-300 screen-pad">
+              <div className="flex items-center space-x-2.5 cursor-pointer" onClick={() => setActiveTab("home")}>
+                <div className="w-8 h-8 rounded-lg bg-brand-accent flex items-center justify-center text-white text-lg transform hover:rotate-12 transition-all shadow-premium">
+                  🧭
+                </div>
+                <div>
+                  <h1 className="text-h2 leading-tight tracking-tight">Pacific</h1>
+                </div>
+              </div>
+
+              <div className="flex items-center space-x-3">
+                <button
+                  onClick={startVoiceSession}
+                  aria-label="Start Voice Session"
+                  className="p-2.5 rounded-xl border border-brand-border bg-brand-bg hover:bg-brand-accent/5 hover:border-brand-accent/30 text-brand-text-primary transition-all shadow-premium focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 active:scale-[0.97]"
+                >
+                  <User className="w-4 h-4 text-brand-accent" />
+                </button>
+                <button
+                  onClick={() => setShowNotificationDrawer(!showNotificationDrawer)}
+                  aria-label="Notifications"
+                  className="p-2.5 rounded-xl border border-brand-border bg-brand-bg hover:bg-neutral-100 dark:hover:bg-brand-subtle transition-all shadow-premium relative focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 active:scale-[0.97]"
+                >
+                  <Bell className="w-4 h-4 text-brand-text-primary" />
+                  {unreadAlerts > 0 && (
+                    <span className="absolute -top-1 -right-1 bg-brand-danger text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
+                      {unreadAlerts}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </header>
+          )}
 
           <header className="hidden lg:flex h-[72px] border-b border-brand-border items-center justify-between bg-brand-card/90 backdrop-blur-md sticky top-0 z-[40] transition-colors duration-300 screen-pad">
              <div>

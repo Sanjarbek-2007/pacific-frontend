@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { Zap, Target, Brain, Handshake, BarChart3, LifeBuoy, type LucideIcon } from "lucide-react";
 
 // TODO(teammate) — brainstormed follow-ups for this file, not yet built:
 //  - `Mission` (legacy, frontend-only) and `UIBlock`'s `PathViewBlock`/`PathMilestoneView` (new,
@@ -34,13 +35,13 @@ export type AdvisoryStyle =
   | "Professional"
   | "Crisis Support";
 
-export const ADVISORY_STYLES: { value: AdvisoryStyle; label: string; desc: string; emoji: string }[] = [
-  { value: "Direct",          label: "Direct",         desc: "Just the facts. No padding, no empathy preamble.", emoji: "⚡" },
-  { value: "Action-Oriented", label: "Action Mode",    desc: "Verbs only. What to do right now.", emoji: "🎯" },
-  { value: "Mentor",          label: "Mentor",         desc: "\"In your shoes, I'd…\" — personal & opinionated.", emoji: "🧠" },
-  { value: "Coach",           label: "Coach",          desc: "Guides you to your own answer. Warm Socratic.", emoji: "🤝" },
-  { value: "Professional",    label: "Professional",   desc: "Structured analysis with rationale & timeline.", emoji: "📊" },
-  { value: "Crisis Support",  label: "Crisis Support", desc: "Warm acknowledgment + immediate action.", emoji: "🌊" },
+export const ADVISORY_STYLES: { value: AdvisoryStyle; label: string; desc: string; icon: LucideIcon }[] = [
+  { value: "Direct",          label: "Direct",         desc: "Just the facts. No padding, no empathy preamble.", icon: Zap },
+  { value: "Action-Oriented", label: "Action Mode",    desc: "Verbs only. What to do right now.", icon: Target },
+  { value: "Mentor",          label: "Mentor",         desc: "\"In your shoes, I'd…\" — personal & opinionated.", icon: Brain },
+  { value: "Coach",           label: "Coach",          desc: "Guides you to your own answer. Warm Socratic.", icon: Handshake },
+  { value: "Professional",    label: "Professional",   desc: "Structured analysis with rationale & timeline.", icon: BarChart3 },
+  { value: "Crisis Support",  label: "Crisis Support", desc: "Warm acknowledgment + immediate action.", icon: LifeBuoy },
 ];
 
 export interface Task {
