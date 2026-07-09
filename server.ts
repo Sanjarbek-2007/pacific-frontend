@@ -28,6 +28,15 @@ function hasApiKey(): boolean {
 
 // ─── Spring Boot proxy ────────────────────────────────────────────────────────
 
+// Backend chat turns can involve several sequential LLM calls (intake classification, advisory
+// aspects, embeddings) each with their own internal retry/fallback chain — observed taking 60-90s+
+// end to end when the primary provider is degraded. The old 45s timeout here was shorter than that,
+// so a request that was still on track to succeed got aborted, silently fell back to a direct
+// Gemini call (which has no such retry chain and fails outright on a bad key), and surfaced to the
+// user as "Pacific is temporarily unreachable" even though the backend was still working on it.
+// Matches nginx's proxy_read_timeout (120s) for pacific-app.comma.uz, with margin so this fires first.
+const BACKEND_PROXY_TIMEOUT_MS = 110_000;
+
 async function proxyToBackend(req: Request, res: Response): Promise<boolean> {
   try {
     const url = `${BACKEND_URL}${req.originalUrl}`;
@@ -39,7 +48,7 @@ async function proxyToBackend(req: Request, res: Response): Promise<boolean> {
       method: req.method,
       headers,
       body: req.method !== "GET" && req.method !== "HEAD" ? JSON.stringify(req.body) : undefined,
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(BACKEND_PROXY_TIMEOUT_MS),
     });
 
     if (!response.ok && response.status === 403) {
@@ -50,7 +59,10 @@ async function proxyToBackend(req: Request, res: Response): Promise<boolean> {
     const data = await response.json();
     res.status(response.status).json(data);
     return true;
-  } catch {
+  } catch (e) {
+    // Previously silent — the only reason this outage was diagnosable at all was a downstream log
+    // line from the Gemini fallback it triggered. Log the actual cause (timeout vs. connection error).
+    console.warn(`[proxy] Backend call failed for ${req.originalUrl} — falling back to Gemini: ${(e as Error)?.message || e}`);
     return false;
   }
 }
